@@ -6,6 +6,7 @@
 #include "oled_ui.h"
 #include "button_handler.h"
 #include "web_server.h"
+#include "mqtt_ha.h"
 
 static uint8_t displayPage = 0;
 static uint8_t menuIdx = 0;
@@ -26,12 +27,14 @@ void setup() {
   ch2oInit();
   oledInit();
   webInit();
+  mqttInit();
   lastActivityMs = millis();
 }
 
 void loop() {
   ch2oPoll();
   webLoop();
+  mqttLoop();
 
   if (ledOffMs > 0 && millis() >= ledOffMs) {
     digitalWrite(PIN_LED_BLUE, HIGH);
@@ -60,6 +63,8 @@ void loop() {
         displayPage = 4;
         menuIdx = 0;
       }
+    } else if (ev == BTN_LONG_PRESS) {
+      alarmMuted = !alarmMuted;
     } else if (ev == BTN_TRIPLE_CLICK) {
       lowPowerMode = !lowPowerMode;
       if (lowPowerMode) {

@@ -2,6 +2,7 @@
 #include "config.h"
 #include "ch2o_sensor.h"
 #include "power_monitor.h"
+#include "mqtt_ha.h"
 #include <WiFi.h>
 #include <WebServer.h>
 #include <Update.h>
@@ -11,6 +12,7 @@
 static WebServer server(80);
 static Preferences prefs;
 static bool s_apClosed = false;
+static unsigned long s_wifiLostMs = 0;
 
 static void handleRoot() {
   float mgm3 = ch2oGetMgM3();
@@ -37,7 +39,7 @@ static void handleRoot() {
                 "<div class='sub'>mg/m&sup3; &bull; " + String(ppb) + " ppb</div>"
                 "<div class='sub'>Status: <b style='color:" + color + "'>" + status + "</b></div><hr style='border-color:#334155;margin:16px 0'>"
                 "<div class='sub'>Power: " + String(usbIn ? "USB 5V" : "Battery") + " &bull; " + String(batV, 2) + "V (" + String(batPct) + "%)</div>"
-                "<div style='margin-top:14px'><a href='/wifi'>Wi-Fi 配网</a><a href='/update'>OTA 升级</a></div>"
+                "<div style='margin-top:14px'><a href='/wifi'>Wi-Fi 配网</a><a href='/mqtt'>HA / MQTT</a><a href='/update'>OTA 升级</a></div>"
                 "</div></body></html>";
   server.send(200, "text/html", html);
 }
@@ -111,6 +113,39 @@ static void handleUpdateUpload() {
   }
 }
 
+static void handleMqttPage() {
+  String host = mqttGetHost();
+  uint16_t port = mqttGetPort();
+  String user = mqttGetUser();
+  String st = host.isEmpty() ? "未配置" : (mqttIsConnected() ? "已连接" : "未连接");
+  String html = "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+                "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+                "<title>HA / MQTT 配置</title>"
+                "<style>body{font-family:system-ui;background:#0f172a;color:#f8fafc;text-align:center;padding:24px}"
+                ".card{background:#1e293b;border-radius:16px;padding:24px;max-width:360px;margin:auto}"
+                "input{width:100%;padding:10px;margin:8px 0;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#f8fafc;box-sizing:border-box}"
+                "button{width:100%;padding:10px;margin-top:12px;border-radius:8px;border:0;background:#38bdf8;color:#0f172a;font-weight:700}</style></head><body>"
+                "<div class='card'><h3>Home Assistant (MQTT)</h3>"
+                "<div style='font-size:13px;color:#94a3b8;margin-bottom:10px'>当前状态: " + st + "</div>"
+                "<form method='POST' action='/mqtt'>"
+                "<input name='host' placeholder='MQTT 服务器 IP (如 192.168.1.10)' value='" + host + "'>"
+                "<input name='port' type='number' placeholder='端口 (默认 1883)' value='" + String(port) + "'>"
+                "<input name='user' placeholder='用户名 (可选)' value='" + user + "'>"
+                "<input name='pass' type='password' placeholder='密码 (留空则不修改或无密码)'>"
+                "<button type='submit'>保存并连接</button></form>"
+                "<p style='font-size:12px;color:#94a3b8;margin-top:12px'>连接后将自动在 Home Assistant 中发现 CH2O Monitor 设备</p>"
+                "<div style='margin-top:14px'><a href='/' style='color:#38bdf8;font-size:13px;text-decoration:none'>返回首页</a></div>"
+                "</div></body></html>";
+  server.send(200, "text/html", html);
+}
+
+static void handleMqttSave() {
+  uint16_t port = (uint16_t)server.arg("port").toInt();
+  mqttSaveConfig(server.arg("host"), port, server.arg("user"), server.arg("pass"));
+  server.sendHeader("Location", "/mqtt");
+  server.send(302, "text/plain", "");
+}
+
 void webInit() {
   WiFi.mode(WIFI_AP_STA);
   WiFi.softAP(AP_SSID, AP_PASS);
@@ -129,18 +164,34 @@ void webInit() {
   server.on("/", handleRoot);
   server.on("/wifi", HTTP_GET, handleWifiPage);
   server.on("/wifi", HTTP_POST, handleWifiSave);
+  server.on("/mqtt", HTTP_GET, handleMqttPage);
+  server.on("/mqtt", HTTP_POST, handleMqttSave);
   server.on("/update", HTTP_GET, handleUpdatePage);
   server.on("/update", HTTP_POST, handleUpdatePost, handleUpdateUpload);
   server.begin();
 }
 
 void webLoop() {
-  if (!s_apClosed && WiFi.status() == WL_CONNECTED) {
-    s_apClosed = true;
-    WiFi.softAPdisconnect(true);
-    WiFi.mode(WIFI_STA);
-    configTime(8 * 3600, 0, "ntp.aliyun.com", "pool.ntp.org");
-    Serial.printf("[WiFi] Connected! IP: %s (AP closed)\n", WiFi.localIP().toString().c_str());
+  wl_status_t st = WiFi.status();
+  if (st == WL_CONNECTED) {
+    s_wifiLostMs = 0;
+    if (!s_apClosed) {
+      s_apClosed = true;
+      WiFi.softAPdisconnect(true);
+      WiFi.mode(WIFI_STA);
+      configTime(8 * 3600, 0, "ntp.aliyun.com", "pool.ntp.org");
+      Serial.printf("[WiFi] Connected! IP: %s (AP closed)\n", WiFi.localIP().toString().c_str());
+    }
+  } else if (s_apClosed) {
+    if (s_wifiLostMs == 0) {
+      s_wifiLostMs = millis();
+    } else if (millis() - s_wifiLostMs >= 30000) {
+      s_apClosed = false;
+      s_wifiLostMs = 0;
+      WiFi.mode(WIFI_AP_STA);
+      WiFi.softAP(AP_SSID, AP_PASS);
+      Serial.println("[WiFi] Connection lost, AP reopened");
+    }
   }
   server.handleClient();
 }

@@ -144,18 +144,19 @@ void oledRender(uint8_t page, uint8_t menuIdx, bool unitPpb, bool muted, bool lo
       display.print("IP  : 192.168.4.1");
     }
   } else if (page == 3) {
-    uint16_t maxVal = 100;
+    uint16_t realMax = 0;
     for (int i = 0; i < HIST_LEN; i++) {
-      if (s_hist[i] > maxVal) maxVal = s_hist[i];
+      if (s_hist[i] > realMax) realMax = s_hist[i];
     }
+    uint16_t scaleMax = (realMax > 100) ? realMax : 100;
     display.setCursor(0, 13);
-    display.printf("60s Trend (Max:%u)", maxVal);
+    display.printf("60s Trend (Max:%u)", realMax);
     display.drawRect(0, 23, 128, 40, SSD1306_WHITE);
     for (int i = 0; i < HIST_LEN - 1; i++) {
       int x1 = 2 + (i * 124) / (HIST_LEN - 1);
       int x2 = 2 + ((i + 1) * 124) / (HIST_LEN - 1);
-      int y1 = 61 - (int)((s_hist[i] * 36L) / maxVal);
-      int y2 = 61 - (int)((s_hist[i + 1] * 36L) / maxVal);
+      int y1 = 61 - (int)((s_hist[i] * 36L) / scaleMax);
+      int y2 = 61 - (int)((s_hist[i + 1] * 36L) / scaleMax);
       display.drawLine(x1, y1, x2, y2, SSD1306_WHITE);
     }
   } else {
