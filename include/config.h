@@ -15,8 +15,8 @@
 #define SCREEN_HEIGHT     64
 #define OLED_ADDR         0x3C
 
-#define CH2O_WARN_MGM3    0.08f
-#define CH2O_HIGH_MGM3    0.10f
+#define CH2O_WARN_MGM3    0.06f
+#define CH2O_HIGH_MGM3    0.08f
 #define SENSOR_TIMEOUT_MS 5000
 #define AUTO_SLEEP_MS     30000
 #define LOW_BAT_VOLT      3.40f

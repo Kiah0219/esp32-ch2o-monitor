@@ -2,24 +2,28 @@
 #include "config.h"
 
 static HardwareSerial ch2oSerial(1);
-static uint16_t s_ugm3 = 0;
-static bool s_ready = false;
-static unsigned long s_lastRxMs = 0;
+static uint16_t s_ugm3 = 0;          // 传感器原始输出质量浓度 (ug/m3)
+static bool s_ready = false;         // 是否已收到过有效数据帧
+static unsigned long s_lastRxMs = 0; // 最近一次收到有效帧的时间戳
 
 void ch2oInit() {
+  // GB01-CH2O 模组默认 9600 8N1 主动上传，每 0.55s 一帧
   ch2oSerial.begin(9600, SERIAL_8N1, PIN_CH2O_RX, PIN_CH2O_TX);
 }
 
 void ch2oPoll() {
   while (ch2oSerial.available() >= 9) {
+    // 对齐帧头 0xFF
     if (ch2oSerial.peek() != 0xFF) {
       ch2oSerial.read();
       continue;
     }
     uint8_t buf[9];
     ch2oSerial.readBytes(buf, 9);
+    // Byte1=0x17 表示 CH2O，Byte2=0x04 表示单位为 ug/m3
     if (buf[1] != 0x17 || buf[2] != 0x04) continue;
 
+    // 校验和 = (~(Byte1 + ... + Byte7)) + 1
     uint8_t sum = 0;
     for (int i = 1; i < 8; i++) sum += buf[i];
     sum = (~sum) + 1;
@@ -31,8 +35,11 @@ void ch2oPoll() {
   }
 }
 
+// 按说明书换算：1000 ug/m3 = 1 mg/m3，1 mg/m3 = 0.746 ppm (746 ppb)
 uint16_t ch2oGetPpb() { return (uint16_t)(s_ugm3 * 0.746f + 0.5f); }
 float ch2oGetPpm() { return s_ugm3 * 0.000746f; }
 float ch2oGetMgM3() { return s_ugm3 / 1000.0f; }
+
+// 开机前 10 秒为传感器预热期
 bool ch2oIsReady() { return s_ready && (millis() >= 10000); }
 bool ch2oIsOnline() { return ch2oIsReady() && (millis() - s_lastRxMs < SENSOR_TIMEOUT_MS); }
