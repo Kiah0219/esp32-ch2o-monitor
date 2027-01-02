@@ -1,9 +1,14 @@
+// ============================================================
+// power_monitor.cpp - 电池电压采集、电量估算与 USB 供电检测
+// 硬件：电池电压经 100k+100k 电阻分压接入 GPIO0(ADC)，
+//       USB 检测信号经 100k+100k 分压接入 GPIO10
+// ============================================================
 #include "power_monitor.h"
 #include "config.h"
 
 void powerInit() {
-  pinMode(PIN_USB_DET, INPUT);
-  analogReadResolution(12);
+  pinMode(PIN_USB_DET, INPUT); // USB 检测引脚为普通数字输入
+  analogReadResolution(12);    // ADC 采用 12 位分辨率
   analogSetAttenuation(ADC_11db); // 11dB 衰减适配 0~3.1V 采样
 }
 
@@ -14,7 +19,7 @@ float powerReadBatVoltage() {
     sumMv += analogReadMilliVolts(PIN_BAT_ADC);
   }
   float avgMv = sumMv / 8.0f;
-  return (avgMv * 2.0f) / 1000.0f;
+  return (avgMv * 2.0f) / 1000.0f; // 分压比 2:1，mV 转 V
 }
 
 int powerCalcBatPercent(float v) {
@@ -25,5 +30,6 @@ int powerCalcBatPercent(float v) {
 }
 
 bool powerIsUsbConnected() {
+  // 接入 USB 时检测引脚被拉高
   return digitalRead(PIN_USB_DET) == HIGH;
 }

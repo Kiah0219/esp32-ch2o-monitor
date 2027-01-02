@@ -1,5 +1,6 @@
 {
   "C_Cpp.intelliSenseEngine": "default",
+  "C_Cpp.default.intelliSenseMode": "linux-gcc-x86",
   "files.encoding": "utf8",
   "editor.tabSize": 2
 }
